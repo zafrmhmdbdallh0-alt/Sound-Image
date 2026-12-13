@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>صورة عبر الصوت</title>
+<meta name="author" content="Mohamed Murshid">
+<meta name="copyright" content="© 2026 Mohamed Murshid">
+<meta name="claude:search" content="تطبيق ويب يرسل صورة صغيرة من هاتف إلى هاتف عبر الصوت (Data-over-Sound) بترميز MFSK. المستقبل يرسم الصورة سطراً بسطر على Canvas ويعرض البتات الواصلة لحظياً. حزم مرقّمة مع CRC16. يشبه مودم صوتي بسيط.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5f1;--fg:#1d1d1b;--card:#fff;--mut:#6b6a64;--ac:#0f6e56;--br:#d9d7cf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--fg:#eceae3;--card:#222220;--mut:#a09e95;--ac:#4cc3a0;--br:#3a3a36}}
+:root[data-theme="dark"]{--bg:#171716;--fg:#eceae3;--card:#222220;--mut:#a09e95;--ac:#4cc3a0;--br:#3a3a36}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+main{max-width:520px;margin:0 auto;padding:14px}
+h1{font-size:19px;margin:6px 0 12px}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1}
+button,select,input{font:inherit}
+button{background:var(--card);color:var(--fg);border:1px solid var(--br);border-radius:10px;padding:10px 12px}
+button.on,button.go{background:var(--ac);color:#fff;border-color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--br);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:7px 0;font-size:14px}
+.row select,.row input[type=range]{flex:0 0 55%}
+select{background:var(--bg);color:var(--fg);border:1px solid var(--br);border-radius:8px;padding:6px}
+canvas{width:100%;max-width:384px;aspect-ratio:1;image-rendering:pixelated;display:block;margin:8px auto;border:1px solid var(--br);background:#808080}
+pre{direction:ltr;text-align:left;font-size:11px;line-height:1.4;height:86px;overflow:hidden;margin:6px 0;padding:6px;background:var(--bg);border-radius:8px;white-space:pre-wrap;word-break:break-all;color:var(--ac)}
+.bar{height:8px;background:var(--br);border-radius:6px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:0;background:var(--ac)}
+.mut{color:var(--mut);font-size:12px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>📡 نقل صورة عبر الصوت (MFSK)</h1>
+<div class="mut" style="margin:-6px 0 12px">تطوير: محمد مرشد</div>
+<div class="tabs"><button id="tS" class="on">إرسال</button><button id="tR">استقبال</button></div>
+
+<section id="pS">
+ <div class="card">
+  <input type="file" id="file" accept="image/*">
+  <div class="row">الحجم<select id="size"><option>32</option><option selected>64</option><option>96</option></select></div>
+  <div class="row">النمط<select id="mode"><option value="0">رمادي 4 بت (الأسرع)</option><option value="1">رمادي 8 بت</option><option value="2">ملوّن RGB332</option></select></div>
+  <div class="row">زمن الرمز (ms)<select id="sym"><option>20</option><option>30</option><option selected>40</option><option>50</option><option>60</option><option>80</option></select></div>
+  <div class="row">مستوى الصوت<input type="range" id="vol" min="0.1" max="1" step="0.05" value="0.6"></div>
+  <div class="row">عدد المرّات<select id="pass"><option>1</option><option>2</option><option>3</option></select></div>
+  <canvas id="cvS" width="64" height="64"></canvas>
+  <div class="mut" id="est">اختر صورة</div>
+  <div class="row"><button class="go" id="bSend">▶ ابدأ الإرسال</button><button id="bStop">■ إيقاف</button></div>
+  <div class="bar"><i id="pgS"></i></div>
+  <div class="mut" id="stS"></div>
+  <pre id="bitS"></pre>
+ </div>
+</section>
+
+<section id="pR" class="hide">
+ <div class="card">
+  <div class="row">زمن الرمز (ms) — يطابق المرسل<select id="rsym"><option>20</option><option>30</option><option selected>40</option><option>50</option><option>60</option><option>80</option></select></div>
+  <div class="row"><button class="go" id="bRx">🎤 ابدأ الاستقبال</button><button id="bRst">مسح</button></div>
+  <div class="mut">مستوى الميكروفون</div><div class="bar"><i id="lvl"></i></div>
+  <canvas id="cvR" width="64" height="64"></canvas>
+  <div class="bar"><i id="pgR"></i></div>
+  <div class="mut" id="stR">في الانتظار…</div>
+  <pre id="bitR"></pre>
+ </div>
+</section>
+<div class="mut" style="text-align:center;margin:8px 0 18px">© 2026 محمد مرشد — جميع الحقوق محفوظة<br>Developed by Mohamed Murshid</div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const F=Array.from({length:16},(_,k)=>1500+k*200);   // 16 نغمة = 4 بت لكل رمز
+const HOPS=8, PRE=10;                                  // دقة المزامنة، طول المقدمة
+function crc16(a){let c=0xFFFF;for(const b of a){c^=b<<8;for(let i=0;i<8;i++)c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF}return c}
+function mkPacket(type,idx,pl){const a=[type,idx,pl.length,...pl];const c=crc16(a);a.push(c>>8,c&255);return a}
+function unpack(mode,b){if(mode==0){const p=(b>>4)*17,q=(b&15)*17;return[[p,p,p],[q,q,q]]}
+ if(mode==1)return[[b,b,b]];return[[Math.round((b>>5)*36.4),Math.round(((b>>2)&7)*36.4),(b&3)*85]]}
+function putBytes(img,w,mode,y,b0,bytes){let x=b0*(mode==0?2:1);for(const b of bytes)for(const p of unpack(mode,b)){if(x<w){const o=(y*w+x)*4;img.data.set([p[0],p[1],p[2],255],o)}x++}}
+function tab(s){$('pS').classList.toggle('hide',!s);$('pR').classList.toggle('hide',s);$('tS').classList.toggle('on',s);$('tR').classList.toggle('on',!s)}
+$('tS').onclick=()=>tab(true);$('tR').onclick=()=>tab(false);
+
+/* ================= الإرسال ================= */
+let SRC=null,rows=[],ac=null,srcs=[],plan=null,timer=null;
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{SRC=im;prep()};im.src=URL.createObjectURL(f)};
+['size','mode','sym','pass'].forEach(i=>$(i).onchange=prep);
+function prep(){
+ if(!SRC)return;const n=+$('size').value,mode=+$('mode').value;
+ const c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');
+ const s=Math.min(SRC.width,SRC.height);x.drawImage(SRC,(SRC.width-s)/2,(SRC.height-s)/2,s,s,0,0,n,n);
+ const d=x.getImageData(0,0,n,n).data;rows=[];
+ for(let y=0;y<n;y++){const r=[];let hold=null;
+  for(let i=0;i<n;i++){const o=(y*n+i)*4,R=d[o],G=d[o+1],B=d[o+2];const g=Math.round(.299*R+.587*G+.114*B);
+   if(mode==0){const v=g>>4;if(i%2==0)hold=v;else{r.push((hold<<4)|v);hold=null}}
+   else if(mode==1)r.push(g);else r.push(((R>>5)<<5)|((G>>5)<<2)|(B>>6))}
+  if(hold!==null)r.push(hold<<4);rows.push(r)}
+ const cv=$('cvS');cv.width=cv.height=n;const img=new ImageData(n,n);
+ rows.forEach((r,y)=>putBytes(img,n,mode,y,0,r));cv.getContext('2d').putImageData(img,0,0);
+ const sy=+$('sym').value/1000,syms=rows.reduce((a,r)=>a+PRE+2*(r.length+5)+2,0)*(+$('pass').value);
+ $('est').textContent='الزمن التقريبي: '+Math.round(syms*sy)+' ثانية'}
+$('bSend').onclick=async()=>{
+ if(!rows.length){$('stS').textContent='اختر صورة أولاً';return}
+ stop();ac=new AudioContext();await ac.resume();
+ const sr=ac.sampleRate,sy=+$('sym').value/1000,vol=+$('vol').value,n=+$('size').value,mode=+$('mode').value,ns=Math.round(sy*sr),ramp=Math.round(.003*sr);
+ const hdr=mkPacket(0,0,[n,n,mode]);plan=[{b:hdr,l:'ترويسة'},{b:hdr,l:'ترويسة'}];
+ for(let p=0;p<+$('pass').value;p++)for(let y=0;y<n;y++){if(y%16==0)plan.push({b:hdr,l:'ترويسة'});plan.push({b:mkPacket(1,y,rows[y]),l:'صف '+y})}
+ let t=ac.currentTime+.4;const t0=t;
+ for(const p of plan){
+  const sy_=[];for(let i=0;i<PRE;i++)sy_.push(i&1?15:0);for(const b of p.b)sy_.push(b>>4,b&15);
+  p.nib=sy_.slice(PRE);const L=(sy_.length+2)*ns,buf=ac.createBuffer(1,L,sr),d=buf.getChannelData(0);
+  sy_.forEach((s,i)=>{const w=2*Math.PI*F[s]/sr;for(let k=0;k<ns;k++){const e=Math.min(1,k/ramp,(ns-1-k)/ramp);d[i*ns+k]=vol*e*Math.sin(w*k)}});
+  const sc=ac.createBufferSource();sc.buffer=buf;sc.connect(ac.destination);sc.start(t);srcs.push(sc);p.t=t;t+=L/sr}
+ const T=t-t0;
+ timer=setInterval(()=>{const now=ac.currentTime;let i=plan.findIndex(p=>now<p.t+(PRE+p.nib.length+2)*sy);
+  if(i<0){$('pgS').style.width='100%';$('stS').textContent='تم الإرسال ✓';clearInterval(timer);return}
+  const p=plan[i],si=Math.floor((now-p.t)/sy)-PRE+1;
+  $('pgS').style.width=Math.max(0,Math.min(100,(now-t0)/T*100))+'%';
+  $('stS').textContent=`حزمة ${i+1}/${plan.length} — ${p.l}`;
+  $('bitS').textContent=p.nib.slice(0,Math.max(0,si)).map(v=>v.toString(2).padStart(4,'0')).join(' ').slice(-420)},100)};
+function stop(){srcs.forEach(s=>{try{s.stop()}catch(e){}});srcs=[];clearInterval(timer);if(ac)ac.close();ac=null}
+$('bStop').onclick=()=>{stop();$('stS').textContent='أُوقف'};
+
+/* ================= الاستقبال ================= */
+const RB=1<<17,MASK=RB-1,rb=new Float32Array(RB),EH=Array.from({length:128},()=>new Float32Array(16));
+let rac,sr,win,hop,coef,N,nextEnd,hi,st,pk,pkh,nextDec,bytes,cfg,store,got,okN,badN,log;
+function rxReset(){N=0;hi=0;st=0;pk=0;pkh=0;nextDec=0;bytes=[];cfg=null;store=null;got=null;okN=0;badN=0;log='';
+ $('pgR').style.width='0';$('bitR').textContent='';$('stR').textContent='في الانتظار…';const c=$('cvR');c.width=c.height=64;c.getContext('2d').clearRect(0,0,64,64)}
+rxReset();$('bRst').onclick=rxReset;
+$('bRx').onclick=async()=>{
+ try{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  if(rac)rac.close();rac=new AudioContext();await rac.resume();sr=rac.sampleRate;
+  const sy=+$('rsym').value/1000;win=Math.round(sy*sr);hop=Math.round(win/HOPS);
+  coef=F.map(f=>2*Math.cos(2*Math.PI*f/sr));rxReset();nextEnd=win;
+  const src=rac.createMediaStreamSource(s),sp=rac.createScriptProcessor(4096,1,1),g=rac.createGain();g.gain.value=0;
+  src.connect(sp);sp.connect(g);g.connect(rac.destination);sp.onaudioprocess=e=>feed(e.inputBuffer.getChannelData(0));
+  $('stR').textContent='🎤 يستمع… ابدأ الإرسال من الهاتف الآخر'}
+ catch(e){$('stR').textContent='تعذّر الوصول للميكروفون (يلزم HTTPS وإذن المتصفح): '+e.message}};
+function feed(x){let s=0;for(let i=0;i<x.length;i++){rb[(N+i)&MASK]=x[i];s+=x[i]*x[i]}N+=x.length;
+ $('lvl').style.width=Math.min(100,Math.sqrt(s/x.length)*400)+'%';
+ while(nextEnd<=N){const E=EH[hi&127],st0=nextEnd-win;
+  for(let k=0;k<16;k++){const c=coef[k];let s1=0,s2=0;for(let i=0;i<win;i++){const s0=rb[(st0+i)&MASK]+c*s1-s2;s2=s1;s1=s0}E[k]=s1*s1+s2*s2-c*s1*s2}
+  hopStep(E);nextEnd+=hop}}
+function hopStep(E){const h=hi++;
+ if(st==0){if(h<PRE*HOPS)return;let sc=0;
+  for(let j=0;j<PRE;j++){const e=EH[(h-(PRE-1-j)*HOPS)&127],t=j&1?15:0;let tot=1e-12;for(let k=0;k<16;k++)tot+=e[k];sc+=e[t]/tot}
+  sc/=PRE;if(sc>.6&&sc>pk){pk=sc;pkh=h}
+  if(pk>0&&sc<pk*.85){st=1;nextDec=pkh+HOPS;bytes=[];pk=0;half=-1;$('stR').textContent='حزمة قادمة… (تمت المزامنة)'}}
+ else if(h===nextDec){let m=0;for(let k=1;k<16;k++)if(E[k]>E[m])m=k;nextDec+=HOPS;nib(m)}}
+let half=-1;
+function nib(v){log+=v.toString(2).padStart(4,'0')+' ';$('bitR').textContent=log.slice(-420);
+ if(half<0){half=v;return}const b=(half<<4)|v;half=-1;bytes.push(b);
+ if(bytes.length>=3){const len=bytes[2];if(bytes[0]>1||len>130){abort();return}
+  if(bytes[0]==1&&cfg&&bytes.length>3&&bytes.length<=3+len)prov();
+  if(bytes.length==len+5)finish()}}
+function abort(){st=0;bytes=[];half=-1;badN++;log+='\n✗ ';stat()}
+function prov(){const y=bytes[1];if(y>=cfg.h)return;const bi=bytes.length-4,m=cfg.mode,x0=bi*(m==0?2:1),ctx=$('cvR').getContext('2d');
+ unpack(m,bytes[bytes.length-1]).forEach((p,i)=>{if(x0+i<cfg.w){ctx.fillStyle=`rgb(${p[0]},${p[1]},${p[2]})`;ctx.fillRect(x0+i,y,1,1)}})}
+function finish(){const len=bytes[2],body=bytes.slice(0,3+len),c=(bytes[3+len]<<8)|bytes[4+len];st=0;
+ if(crc16(body)!==c){badN++;log+='\n✗ CRC خطأ — صف '+bytes[1]+'\n';restore(bytes[1]);stat();bytes=[];return}
+ const pl=bytes.slice(3,3+len);
+ if(bytes[0]==0){const[w,h,m]=pl;if(!cfg||cfg.w!=w||cfg.h!=h||cfg.mode!=m){cfg={w,h,mode:m};const cv=$('cvR');cv.width=w;cv.height=h;
+   store=new ImageData(w,h);for(let i=0;i<store.data.length;i+=4)store.data.set([128,128,128,255],i);cv.getContext('2d').putImageData(store,0,0);got=new Uint8Array(h);okN=0}}
+ else if(cfg&&bytes[1]<cfg.h){const y=bytes[1];putBytes(store,cfg.w,cfg.mode,y,0,pl);$('cvR').getContext('2d').putImageData(store,0,0,0,y,cfg.w,1);if(!got[y]){got[y]=1;okN++}}
+ log+='\n✓ CRC سليم — '+(bytes[0]?'صف '+bytes[1]:'ترويسة')+'\n';stat();bytes=[]}
+function restore(y){if(cfg&&y<cfg.h)$('cvR').getContext('2d').putImageData(store,0,0,0,y,cfg.w,1)}
+function stat(){const h=cfg?cfg.h:0;$('pgR').style.width=(h?okN/h*100:0)+'%';
+ $('stR').textContent=h?`الصفوف: ${okN}/${h} — أخطاء CRC: ${badN}`+(okN==h?' — اكتملت الصورة ✓':''):'بانتظار الترويسة…';$('bitR').textContent=log.slice(-420)}
+</script>
+</body>
+</html>
